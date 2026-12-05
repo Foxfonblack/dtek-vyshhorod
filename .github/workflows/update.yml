@@ -1,0 +1,48 @@
+name: update schedule
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"   # кожні ~10 хв (GitHub Actions часто з затримкою)
+  workflow_dispatch: {}       # ручний запуск
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-schedule
+  cancel-in-progress: false
+
+jobs:
+  scrape:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Playwright + Chromium
+        run: |
+          python -m pip install --upgrade pip
+          pip install playwright==1.49.0
+          python -m playwright install --with-deps chromium
+
+      - name: Scrape DTEK schedule
+        run: python scrape.py
+        # exit 1 означає невдалий фетч — файл усе одно оновлено (ok=false),
+        # тому не валимо весь job
+        continue-on-error: true
+
+      - name: Commit if changed
+        run: |
+          git config user.name  "dtek-bot"
+          git config user.email "dtek-bot@users.noreply.github.com"
+          if ! git diff --quiet -- schedule.json; then
+            git add schedule.json
+            git commit -m "schedule: $(date -u +%FT%TZ)"
+            git push
+          else
+            echo "no change"
+          fi
